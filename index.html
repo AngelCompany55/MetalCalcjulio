@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>MetalCalc</title>
+<link rel="icon" href="metal.jpg">
+
+<style>
+body{
+    margin:0;
+    font-family:Arial;
+    color:white;
+    background: url("metal.jpg") no-repeat center center fixed;
+    background-size: cover;
+}
+
+.overlay{
+    background: rgba(0,0,0,0.4);
+    min-height:100vh;
+    position:relative;
+    z-index:1;
+}
+
+.header{
+    background:#020617;
+    padding:15px;
+    text-align:center;
+    font-size:22px;
+    font-weight:bold;
+}
+
+.container{
+    padding:15px;
+    max-width:500px;
+    margin:auto;
+}
+
+.card{
+    background:#1e293bcc;
+    padding:15px;
+    margin-bottom:15px;
+    border-radius:10px;
+}
+
+input, select, button{
+    width:100%;
+    padding:10px;
+    margin-top:8px;
+    border-radius:8px;
+    border:none;
+}
+
+button{
+    background:#22c55e;
+    color:white;
+    font-weight:bold;
+    cursor:pointer;
+}
+
+.secondary{ background:#3b82f6; }
+.danger{ background:#ef4444; }
+
+.result{
+    background:#020617cc;
+    padding:10px;
+    margin-top:10px;
+    border-radius:8px;
+}
+
+.corte-item{
+    display:flex;
+    gap:5px;
+}
+
+.corte-item input{
+    flex:1;
+}
+
+.corte-item .cantidad{
+    max-width:80px;
+}
+
+.corte-item button{
+    width:50px;
+    background:#ef4444;
+}
+
+#sparks{
+    position:fixed;
+    top:0;
+    left:0;
+    width:100%;
+    height:100%;
+    pointer-events:none;
+    z-index:0;
+}
+</style>
+</head>
+
+<body>
+
+<canvas id="sparks"></canvas>
+
+<div class="overlay">
+
+<div class="header">🔧 MetalCalc</div>
+
+<div class="container">
+
+<div class="card">
+
+<h3>Tipo de material</h3>
+<select id="material">
+<option>PTR</option>
+<option>Ángulo</option>
+<option>Tubo</option>
+<option>Solera</option>
+</select>
+
+<h3>Unidad</h3>
+<select id="unidad">
+<option value="mm">mm</option>
+<option value="cm">cm</option>
+<option value="m">m</option>
+</select>
+
+<h3>Longitud de barra</h3>
+<input type="number" id="barra">
+
+<h3>Cortes</h3>
+<div id="contenedorCortes"></div>
+
+<button onclick="agregarCorte()">➕ Añadir corte</button>
+
+<button onclick="optimizar()">Optimizar</button>
+<button class="secondary" onclick="guardar()">💾 Guardar</button>
+<button class="secondary" onclick="exportarPDF()">📄 PDF</button>
+<button class="danger" onclick="limpiar()">🗑 Limpiar</button>
+
+</div>
+
+<div class="card">
+<h3>Resultados</h3>
+<div id="resultado"></div>
+</div>
+
+<div class="card">
+<h3>Trabajos guardados</h3>
+<div id="guardados"></div>
+</div>
+
+</div>
+</div>
+
+<script>
+
+// ===== CORTES DINÁMICOS =====
+function agregarCorte(){
+let cont = document.getElementById("contenedorCortes");
+let div = document.createElement("div");
+div.className = "corte-item";
+
+let total = cont.children.length;
+
+if(total === 0){
+div.innerHTML = `
+<input type="number" class="corte" placeholder="Medida">
+<input type="number" class="cantidad" placeholder="Cant." value="1">
+`;
+}else{
+div.innerHTML = `
+<input type="number" class="corte" placeholder="Medida">
+<input type="number" class="cantidad" placeholder="Cant." value="1">
+<button onclick="eliminarCorte(this)">❌</button>
+`;
+}
+
+cont.appendChild(div);
+}
+
+function eliminarCorte(btn){
+btn.parentElement.remove();
+}
+
+agregarCorte();
+
+// ===== CONVERSIONES =====
+function toMM(v,u){
+if(u=="m") return v*1000;
+if(u=="cm") return v*10;
+return v;
+}
+
+function fromMM(v,u){
+if(u=="m") return v/1000;
+if(u=="cm") return v/10;
+return v;
+}
+
+// ===== OPTIMIZACIÓN =====
+function optimizar(){
+let u = unidad.value;
+let barra = toMM(parseFloat(barraInput.value),u);
+
+let medidas = [];
+
+document.querySelectorAll(".corte-item").forEach(item=>{
+let medida = parseFloat(item.querySelector(".corte").value);
+let cantidad = parseInt(item.querySelector(".cantidad").value);
+
+if(!isNaN(medida) && !isNaN(cantidad)){
+for(let i=0;i<cantidad;i++){
+medidas.push(toMM(medida,u));
+}
+}
+});
+
+medidas.sort((a,b)=>b-a);
+
+let barras=[];
+
+medidas.forEach(m=>{
+let colocado=false;
+
+for(let i=0;i<barras.length;i++){
+let suma=barras[i].reduce((a,b)=>a+b,0);
+
+if(suma+m<=barra){
+barras[i].push(m);
+colocado=true;
+break;
+}
+}
+
+if(!colocado) barras.push([m]);
+});
+
+mostrar(barras,barra,u);
+}
+
+// ===== MOSTRAR =====
+function mostrar(barras,barra,u){
+let html="";
+
+barras.forEach((b,i)=>{
+let suma=b.reduce((a,c)=>a+c,0);
+let desperdicio=barra-suma;
+
+html+=`
+<div class="result">
+<b>Barra ${i+1}</b><br>
+Cortes: ${b.map(x=>fromMM(x,u).toFixed(2)).join(", ")} ${u}<br>
+Desperdicio: ${fromMM(desperdicio,u).toFixed(2)} ${u}
+</div>`;
+});
+
+resultado.innerHTML=html;
+}
+
+// ===== GUARDAR =====
+function guardar(){
+let data={
+material:material.value,
+unidad:unidad.value,
+barra:barraInput.value,
+medidas: Array.from(document.querySelectorAll(".corte-item"))
+.map(i=>{
+return i.querySelector(".corte").value + "x" + i.querySelector(".cantidad").value;
+}).join(", ")
+};
+
+let lista=JSON.parse(localStorage.getItem("trabajos")||"[]");
+lista.push(data);
+localStorage.setItem("trabajos",JSON.stringify(lista));
+
+cargarGuardados();
+}
+
+// ===== CARGAR =====
+function cargarGuardados(){
+let lista=JSON.parse(localStorage.getItem("trabajos")||"[]");
+guardados.innerHTML="";
+
+lista.forEach(t=>{
+guardados.innerHTML+=`
+<div class="result">
+${t.material} | ${t.barra} ${t.unidad}<br>
+${t.medidas}
+</div>`;
+});
+}
+
+// ===== LIMPIAR =====
+function limpiar(){
+localStorage.clear();
+cargarGuardados();
+resultado.innerHTML="";
+}
+
+// ===== PDF =====
+function exportarPDF(){
+let contenido = resultado.innerText;
+let ventana = window.open();
+ventana.document.write("<pre>"+contenido+"</pre>");
+ventana.print();
+}
+
+// ===== CHISPAS =====
+const canvas = document.getElementById("sparks");
+const ctx = canvas.getContext("2d");
+
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let sparks=[];
+
+function crearChispa(){
+return{
+x:Math.random()*canvas.width,
+y:canvas.height,
+size:Math.random()*3+1,
+speedY:Math.random()*-3-1,
+speedX:(Math.random()-0.5)*2,
+life:100
+};
+}
+
+function animar(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+
+if(sparks.length<100){
+sparks.push(crearChispa());
+}
+
+sparks.forEach((s,i)=>{
+s.x+=s.speedX;
+s.y+=s.speedY;
+s.life--;
+
+ctx.fillStyle="orange";
+ctx.beginPath();
+ctx.arc(s.x,s.y,s.size,0,Math.PI*2);
+ctx.fill();
+
+if(s.life<=0){
+sparks.splice(i,1);
+}
+});
+
+requestAnimationFrame(animar);
+}
+
+animar();
+
+// ===== REFERENCIAS =====
+const barraInput=document.getElementById("barra");
+const resultado=document.getElementById("resultado");
+const guardados=document.getElementById("guardados");
+const unidad=document.getElementById("unidad");
+const material=document.getElementById("material");
+
+cargarGuardados();
+
+</script>
+
+</body>
+</html>
